@@ -8,11 +8,56 @@ import RateSettings from './components/RateSettings';
 import AssessmentSlipModal from './components/AssessmentSlipModal';
 import LoginPage from './components/LoginPage';
 import ChangePasswordModal from './components/ChangePasswordModal';
+import ServerExpiredScreen from './components/ServerExpiredScreen';
+
+// Server Lease Expiry Timestamp: 26-Nov-2026 17:30:00 IST (5:30 PM)
+const EXPIRY_TIMESTAMP = new Date('2026-11-26T17:30:00+05:30').getTime();
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('tabDashboard');
   const [theme, setTheme] = useState('light');
   const [dbConnected, setDbConnected] = useState(false);
+
+  // Developer Bypass Check (?access=dev in URL or dev_access_bypass in sessionStorage)
+  const [isBypassed, setIsBypassed] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('access') === 'dev') {
+        sessionStorage.setItem('dev_access_bypass', 'true');
+        return true;
+      }
+      return sessionStorage.getItem('dev_access_bypass') === 'true';
+    }
+    return false;
+  });
+
+  // Server expiration state
+  const [isExpired, setIsExpired] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('access') === 'dev' || sessionStorage.getItem('dev_access_bypass') === 'true') {
+        return false;
+      }
+    }
+    return Date.now() >= EXPIRY_TIMESTAMP;
+  });
+
+  // Real-time timer to trigger expiry at 5:30 PM sharp if user is already on the page
+  useEffect(() => {
+    if (isBypassed || isExpired) return;
+
+    const remaining = EXPIRY_TIMESTAMP - Date.now();
+    if (remaining <= 0) {
+      setIsExpired(true);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setIsExpired(true);
+    }, remaining);
+
+    return () => clearTimeout(timer);
+  }, [isBypassed, isExpired]);
 
   // Authentication State
   const [token, setToken] = useState(() => localStorage.getItem('ward_01_tax_token') || null);
@@ -764,6 +809,11 @@ export default function App() {
       showToast('पीडीएफ एक्सपोर्ट में त्रुटि', 'error');
     }
   };
+
+  // If expired and not bypassed by developer, render the formal Server Expired Screen
+  if (isExpired && !isBypassed) {
+    return <ServerExpiredScreen onBypass={() => { setIsBypassed(true); setIsExpired(false); }} />;
+  }
 
   // If NOT logged in, show the official Login Screen
   if (!currentUser) {
